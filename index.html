@@ -97,9 +97,9 @@ const keys = {}; let mouseX = null;
 const stars = Array.from({ length: 80 }, () => ({ x: Math.random() * W, y: Math.random() * 2000, r: rnd(.5, 1.6) }));
 const clouds = Array.from({ length: 7 }, () => ({ x: Math.random() * W, y: Math.random() * 1600, w: rnd(70, 150) }));
 
-const speedAt = alt => 230 + 290 * (1 - Math.exp(-alt / 2500));          // px/s
+const speedAt = () => 240;                                                         // px/s
 const diffAt = alt => .08 + .92 * (1 - Math.exp(-alt / 3000));                          // 0..1
-const gapAt = alt => 250 - 70 * diffAt(alt);                             // 장애물 줄 간격
+const gapAt = alt => 250 - 125 * diffAt(alt);                             // 장애물 줄 간격
 
 // ---------- 서버 ----------
 function applyState(s) {
@@ -151,16 +151,17 @@ function spawnRow(y) {
       xs.push(x); obs.push({ k: 'rock', x, y: y + rnd(-30, 30), r });
     }
   } else if (kind === 'mover') {
-    obs.push({ k: 'mover', x: rnd(30, W - 30), y, r: 15, vx: (Math.random() < .5 ? -1 : 1) * (70 + d * 170) });
+    obs.push({ k: 'mover', x: rnd(30, W - 30), y, r: 15, vx: (Math.random() < .5 ? -1 : 1) * (70 + d * 230) });
   } else if (kind === 'wall') {
-    const gw = 140 - 48 * d;
-    obs.push({ k: 'wall', y, gw, gx: rnd(10, W - 10 - gw), gv: d > .45 && Math.random() < .45 ? (Math.random() < .5 ? -1 : 1) * (35 + 55 * d) : 0 });
+    const gw = 140 - 58 * d;
+    obs.push({ k: 'wall', y, gw, gx: rnd(10, W - 10 - gw), gv: d > .45 && Math.random() < .45 ? (Math.random() < .5 ? -1 : 1) * (35 + 85 * d) : 0 });
     return 70;
   } else if (kind === 'met') {
-    obs.push({ k: 'met', x: rnd(30, W - 30), y: y + 420, r: 11, vx: rnd(-40, 40), vy: 110 + 190 * d });
+    obs.push({ k: 'met', x: rnd(30, W - 30), y: y + 420, r: 11, vx: rnd(-60, 60), vy: 130 + 300 * d });
   } else {
-    obs.push({ k: 'spin', x: rnd(90, W - 90), y, a: Math.random() * 3, av: (Math.random() < .5 ? -1 : 1) * (1.1 + d * 1.4), len: 58 });
+    obs.push({ k: 'spin', x: rnd(90, W - 90), y, a: Math.random() * 3, av: (Math.random() < .5 ? -1 : 1) * (1.1 + d * 1.9), len: 58 + 14 * d });
   }
+  if (kind !== 'rock' && Math.random() < d * .5) obs.push({ k: 'rock', x: rnd(20, W - 20), y: y + rnd(70, 110) * (Math.random() < .5 ? -1 : 1) * .6, r: rnd(12, 20) });
   return 0;
 }
 function hit(o) {
