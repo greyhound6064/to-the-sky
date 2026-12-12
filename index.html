@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>하늘 끝까지</title>
+<meta name="description" content="장애물을 피해 하늘 끝까지. 떨어진 자리에 한마디를 남기고, 남들이 남긴 말을 스쳐 지나가세요.">
+<meta property="og:title" content="하늘 끝까지">
+<meta property="og:description" content="장애물을 피해 위로. 떨어진 자리엔 유언을 남길 수 있어요.">
+<meta name="theme-color" content="#0b1030">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#05060f;overflow:hidden;overscroll-behavior:none}
+body{font:16px/1.5 'Gowun Dodum','Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#fff}
+#stage{position:fixed;inset:0;margin:auto;height:100dvh;width:min(100vw,62dvh);overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.panel{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:rgba(8,12,34,.38);backdrop-filter:blur(3px);transition:opacity .25s}
+.panel[hidden]{display:none}
+h1{font-size:44px;line-height:1.05;letter-spacing:-1px;text-shadow:0 2px 12px rgba(0,30,80,.45)}
+.sub{font-size:15px;opacity:.92;max-width:300px;text-shadow:0 1px 6px rgba(0,20,60,.5)}
+.big{font-size:60px;line-height:1;font-weight:700;text-shadow:0 2px 14px rgba(0,0,0,.4)}
+.big small{font-size:22px;margin-left:4px}
+.note{font-size:14px;min-height:21px;color:#ffe08a}
+input{width:100%;max-width:300px;height:48px;padding:0 14px;border:0;border-radius:12px;background:rgba(255,255,255,.95);color:#1a1f3a;font:inherit;text-align:center;outline:0}
+input:focus{box-shadow:0 0 0 3px #ffd34d}
+input::placeholder{color:#8c92ab}
+button{width:100%;max-width:300px;height:52px;border:0;border-radius:12px;background:#ffd34d;color:#1a1f3a;font:inherit;font-size:18px;font-weight:700;cursor:pointer}
+button:active{transform:scale(.98)}
+button:focus-visible{box-shadow:0 0 0 3px #fff}
+.hint{font-size:13px;opacity:.8}
+.rank{width:100%;max-width:300px;list-style:none;padding:10px 14px;border-radius:12px;background:rgba(8,12,34,.55);text-align:left;font-size:14px}
+.rank:empty{display:none}
+.rank li{display:grid;grid-template-columns:20px 1fr auto;column-gap:8px;padding:5px 0}
+.rank li+li{border-top:1px solid rgba(255,255,255,.12)}
+.rank b{color:#ffd34d}
+.rank .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank .q{grid-column:2/4;font-size:13px;opacity:.78;overflow-wrap:anywhere}
+.rank .q:empty{display:none}
+.rank h2{font-size:13px;font-weight:400;opacity:.7;padding-bottom:4px}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+
+  <div class="panel" id="menu">
+    <h1>하늘 끝까지</h1>
+    <p class="sub">장애물을 피해 위로, 더 위로.<br>떨어진 자리엔 한마디를 남길 수 있어요.</p>
+    <input id="nick" maxlength="10" placeholder="닉네임 (10자)" autocomplete="off" spellcheck="false">
+    <button id="go">날아오르기</button>
+    <p class="hint">마우스 · 손가락 드래그 · ← → 로 좌우 이동</p>
+    <ol class="rank" id="rank1"></ol>
+  </div>
+
+  <div class="panel" id="over" hidden>
+    <p class="sub">여기까지 올라왔어요</p>
+    <p class="big"><span id="alt">0</span><small>m</small></p>
+    <p class="note" id="note"></p>
+    <input id="will" maxlength="30" placeholder="이 자리에 남길 유언 (30자)" autocomplete="off" spellcheck="false">
+    <button id="again">다시 날기</button>
+    <p class="hint">비워두면 아무 말 없이 떠납니다 · Enter</p>
+    <ol class="rank" id="rank2"></ol>
+  </div>
+</div>
+
+<script>
+{
+const API = 'https://script.google.com/macros/s/AKfycbzGXVzTlry7crTpwbpq5QtxLwKFd56JPQMRxKhcRKvRzo1tik-WiYqZZw7Rde2Jxv46/exec';
+const $ = id => document.getElementById(id);
+const stage = $('stage'), cv = $('c'), g = cv.getContext('2d');
+const FONT = "'Gowun Dodum','Apple SD Gothic Neo','Malgun Gothic',sans-serif";
+const W = 400, PPM = 10, R = 8, RED = '#ff4d5e';
+const fmt = n => Math.floor(n).toLocaleString('ko-KR');
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const store = { get(k) { try { return localStorage.getItem(k) } catch (e) { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch (e) {} } };
+
+let H = 700, S = 1, PY = 500;
+function resize() {
+  const cw = stage.clientWidth, ch = stage.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  S = cw / W; H = ch / S; PY = H * 0.74;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  g.setTransform(S * dpr, 0, 0, S * dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+// ---------- 상태 ----------
+let mode = 'menu', px = W / 2, py = 0, tilt = 0, time = 0, shake = 0, clock = 0;
+let obs = [], parts = [], nextSpawn = 0, deadAt = 0;
+let best = +store.get('sky_best') || 0;
+let rank = [], wills = [];
+const keys = {}; let mouseX = null;
+
+const stars = Array.from({ length: 80 }, () => ({ x: Math.random() * W, y: Math.random() * 2000, r: rnd(.5, 1.6) }));
+const clouds = Array.from({ length: 7 }, () => ({ x: Math.random() * W, y: Math.random() * 1600, w: rnd(70, 150) }));
+
+const speedAt = alt => 230 + 290 * (1 - Math.exp(-alt / 2500));          // px/s
+const diffAt = alt => .08 + .92 * (1 - Math.exp(-alt / 3000));                          // 0..1
+const gapAt = alt => 250 - 70 * diffAt(alt);                             // 장애물 줄 간격
+
+// ---------- 서버 ----------
+function applyState(s) {
+  if (!s || !s.ok) return;
+  rank = s.rank || [];
+  setWills(s.wills || []);
+  drawRank();
+}
+function setWills(list) {
+  wills = list.filter(w => w && w.m).sort((a, b) => a.a - b.a);
+  let prev = -1e9;
+  for (const w of wills) { w.y = Math.max(w.a * PPM, prev + 58); prev = w.y; w.lines = null; }
+}
+function load() { fetch(API).then(r => r.json()).then(applyState).catch(() => {}); }
+function post(d) {
+  fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(d) })
+    .then(r => r.json()).then(applyState).catch(() => {});
+}
+function drawRank() {
+  for (const id of ['rank1', 'rank2']) {
+    const ol = $(id); ol.textContent = '';
+    if (!rank.length) continue;
+    const h = document.createElement('h2'); h.textContent = '역대 가장 높이 오른 다섯'; ol.append(h);
+    rank.forEach((r, i) => {
+      const li = document.createElement('li');
+      const b = document.createElement('b'); b.textContent = i + 1;
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = r.n;
+      const a = document.createElement('span'); a.textContent = fmt(r.a) + ' m';
+      const q = document.createElement('span'); q.className = 'q'; q.textContent = r.m ? '“' + r.m + '”' : '';
+      li.append(b, n, a, q); ol.append(li);
+    });
+  }
+}
+
+// ---------- 장애물 ----------
+function spawnRow(y) {
+  const alt = y / PPM, d = diffAt(alt), pool = [['rock', 3]];
+  if (d > .06) pool.push(['mover', 2]);
+  if (d > .13) pool.push(['wall', 2]);
+  if (d > .26) pool.push(['met', 1.6]);
+  if (d > .36) pool.push(['spin', 1.6]);
+  let t = Math.random() * pool.reduce((s, p) => s + p[1], 0), kind = 'rock';
+  for (const p of pool) { if ((t -= p[1]) < 0) { kind = p[0]; break; } }
+  if (kind === 'rock') {
+    const n = 1 + (Math.random() < d) + (Math.random() < d * .6), xs = [];
+    for (let i = 0; i < n; i++) {
+      const r = rnd(14, 28); let x, tries = 0;
+      do { x = rnd(r, W - r); } while (xs.some(o => Math.abs(o - x) < 90) && ++tries < 8);
+      xs.push(x); obs.push({ k: 'rock', x, y: y + rnd(-30, 30), r });
+    }
+  } else if (kind === 'mover') {
+    obs.push({ k: 'mover', x: rnd(30, W - 30), y, r: 15, vx: (Math.random() < .5 ? -1 : 1) * (70 + d * 170) });
+  } else if (kind === 'wall') {
+    const gw = 140 - 48 * d;
+    obs.push({ k: 'wall', y, gw, gx: rnd(10, W - 10 - gw), gv: d > .45 && Math.random() < .45 ? (Math.random() < .5 ? -1 : 1) * (35 + 55 * d) : 0 });
+    return 70;
+  } else if (kind === 'met') {
+    obs.push({ k: 'met', x: rnd(30, W - 30), y: y + 420, r: 11, vx: rnd(-40, 40), vy: 110 + 190 * d });
+  } else {
+    obs.push({ k: 'spin', x: rnd(90, W - 90), y, a: Math.random() * 3, av: (Math.random() < .5 ? -1 : 1) * (1.1 + d * 1.4), len: 58 });
+  }
+  return 0;
+}
+function hit(o) {
+  const dy = o.y - py;
+  if (o.k === 'wall') return Math.abs(dy) < 8 + R - 2 && (px - 5 < o.gx || px + 5 > o.gx + o.gw);
+  if (o.k === 'spin') {
+    const cx = Math.cos(o.a) * o.len, cy = Math.sin(o.a) * o.len, vx = px - o.x, vy = py - o.y;
+    const t = clamp((vx * cx + vy * cy) / (o.len * o.len), -1, 1);
+    return Math.hypot(vx - cx * t, vy - cy * t) < 5 + R - 2;
+  }
+  return Math.hypot(o.x - px, dy) < o.r + R - 3;
+}
+
+// ---------- 진행 ----------
+function start() {
+  const n = $('nick').value.trim(); store.set('sky_nick', n);
+  mode = 'play'; px = W / 2; py = 0; time = 0; tilt = 0; shake = 0; obs = []; parts = []; nextSpawn = 420;
+  if (location.hostname === 'localhost' && +location.hash.slice(1)) { py = +location.hash.slice(1) * PPM; nextSpawn += py; } mouseX = null;
+  $('menu').hidden = true; $('over').hidden = true;
+  document.activeElement && document.activeElement.blur();
+}
+function die() {
+  mode = 'dead'; shake = 14; deadAt = clock;
+  for (let i = 0; i < 30; i++) { const a = rnd(0, 6.28), v = rnd(60, 330); parts.push({ x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: rnd(.5, 1.1), t: 0, c: i % 3 ? '#fff' : RED }); }
+  const alt = Math.floor(py / PPM), place = rank.filter(r => r.a >= alt).length + 1;
+  const record = alt > best; if (record) { best = alt; store.set('sky_best', alt); }
+  $('alt').textContent = fmt(alt);
+  $('note').textContent = place <= 5 && alt > 0 ? '역대 ' + place + '위 기록!' : record ? '내 최고 기록!' : '내 최고 ' + fmt(best) + ' m';
+  $('will').value = '';
+  setTimeout(() => { if (mode !== 'dead') return; $('over').hidden = false; if (matchMedia('(pointer:fine)').matches) $('will').focus(); }, 750);
+}
+function again() {
+  if (mode !== 'dead' || $('over').hidden) return;
+  const alt = Math.floor(py / PPM), msg = $('will').value.trim().slice(0, 30), name = ($('nick').value.trim() || '익명').slice(0, 10);
+  const ranked = rank.length < 5 || alt > rank[rank.length - 1].a;
+  if (alt > 0 && (msg || ranked)) {
+    const d = { name, msg, alt, x: +(px / W).toFixed(2), t: +time.toFixed(1) };
+    if (msg) setWills(wills.concat({ a: alt, x: d.x, n: name, m: msg }));
+    post(d);
+  }
+  start();
+}
+
+function update(dt) {
+  if (mode === 'play') {
+    time += dt;
+    const alt = py / PPM, ox = px;
+    py += speedAt(alt) * dt;
+    const dir = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0);
+    if (dir) { px += dir * 430 * dt; mouseX = null; }
+    else if (mouseX != null) px += (mouseX - px) * Math.min(1, dt * 16);
+    px = clamp(px, 12, W - 12);
+    tilt += (clamp((px - ox) / dt / 500, -1, 1) - tilt) * Math.min(1, dt * 12);
+    while (nextSpawn < py + H) nextSpawn += gapAt(nextSpawn / PPM) + spawnRow(nextSpawn);
+    if (Math.random() < dt * 40) parts.push({ x: px + rnd(-2, 2), y: py - 12, vx: rnd(-8, 8), vy: -speedAt(alt) * .5, l: .45, t: 0, c: '#fff', s: 1 });
+    for (const o of obs) {
+      if (o.k === 'mover' || o.k === 'met') { o.x += o.vx * dt; if (o.x < o.r || o.x > W - o.r) { o.vx *= -1; o.x = clamp(o.x, o.r, W - o.r); } }
+      if (o.k === 'met') o.y -= o.vy * dt;
+      if (o.k === 'wall' && o.gv) { o.gx += o.gv * dt; if (o.gx < 10 || o.gx > W - 10 - o.gw) { o.gv *= -1; o.gx = clamp(o.gx, 10, W - 10 - o.gw); } }
+      if (o.k === 'spin') o.a += o.av * dt;
+      if (hit(o)) { die(); break; }
+    }
+    obs = obs.filter(o => o.y > py - (H - PY) - 90);
+  }
+  for (const p of parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (!p.s) p.vy -= 300 * dt; }
+  parts = parts.filter(p => p.t < p.l);
+  shake *= Math.pow(.002, dt);
+}
+
+// ---------- 그리기 ----------
+const SKY = [[0, [74, 168, 232], [191, 230, 251]], [600, [59, 111, 196], [247, 181, 140]], [1400, [26, 31, 77], [122, 75, 143]], [2400, [7, 10, 31], [28, 31, 74]], [4000, [0, 0, 4], [7, 10, 31]]];
+function sky(alt) {
+  let i = 0; while (i < SKY.length - 2 && alt > SKY[i + 1][0]) i++;
+  const a = SKY[i], b = SKY[i + 1], t = clamp((alt - a[0]) / (b[0] - a[0]), 0, 1);
+  const mix = (p, q) => 'rgb(' + p.map((v, j) => Math.round(v + (q[j] - v) * t)).join(',') + ')';
+  return [mix(a[1], b[1]), mix(a[2], b[2])];
+}
+const sy = wy => PY - (wy - py);
+function label(text, x, y, size, align, alpha) {
+  g.font = size + 'px ' + FONT; g.textAlign = align || 'center'; g.globalAlpha = alpha == null ? 1 : alpha;
+  g.lineWidth = 3; g.strokeStyle = 'rgba(8,12,34,.55)'; g.lineJoin = 'round'; g.strokeText(text, x, y);
+  g.fillStyle = '#fff'; g.fillText(text, x, y); g.globalAlpha = 1;
+}
+function wrap(text) {
+  g.font = '15px ' + FONT; const lines = []; let cur = '';
+  for (const ch of text) { if (g.measureText(cur + ch).width > 190 && cur) { lines.push(cur); cur = ch.trim(); } else cur += ch; }
+  if (cur) lines.push(cur); return lines;
+}
+function line(y, text, color) {
+  const s = sy(y); if (s < -20 || s > H + 20) return;
+  g.strokeStyle = color; g.lineWidth = 1.5; g.setLineDash([6, 8]); g.beginPath(); g.moveTo(0, s); g.lineTo(W, s); g.stroke(); g.setLineDash([]);
+  label(text, 10, s - 6, 12, 'left', .85);
+}
+function draw() {
+  const alt = py / PPM, [c1, c2] = sky(alt);
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+
+  const sa = clamp((alt - 900) / 1200, 0, 1);
+  if (sa > 0) { g.fillStyle = '#fff'; for (const s of stars) { const y = ((s.y + py * .06) % (H + 20) + H + 20) % (H + 20) - 10; g.globalAlpha = sa * (.4 + .6 * ((s.x * 7 + clock * .8) % 1 > .5 ? 1 : .7)); g.beginPath(); g.arc(s.x, y, s.r, 0, 7); g.fill(); } }
+  const ca = clamp(1 - alt / 1500, 0, 1) * .36;
+  if (ca > 0) { g.fillStyle = '#fff'; g.globalAlpha = ca; for (const c of clouds) { const y = ((c.y + py * .35) % (H + 200) + H + 200) % (H + 200) - 100; g.beginPath(); g.ellipse(c.x, y, c.w, c.w * .28, 0, 0, 7); g.ellipse(c.x + c.w * .3, y - c.w * .14, c.w * .5, c.w * .24, 0, 0, 7); g.fill(); } }
+  g.globalAlpha = 1;
+
+  g.save();
+  if (shake > .3) g.translate(rnd(-shake, shake), rnd(-shake, shake));
+
+  if (mode !== 'menu') {
+    const lo = py - (H - PY) - 60, hi = py + PY + 60;
+    for (let m = Math.ceil(Math.max(lo, 1) / 5000) * 500; m * PPM < hi; m += 500) line(m * PPM, fmt(m) + ' m', 'rgba(255,255,255,.35)');
+    rank.forEach((r, i) => line(r.a * PPM, (i + 1) + '위 · ' + r.n, 'rgba(255,211,77,.8)'));
+
+    for (const w of wills) {
+      if (w.y < lo || w.y > hi) continue;
+      if (!w.lines) w.lines = wrap('“' + w.m + '”');
+      const x = clamp(w.x * W, 108, W - 108), y = sy(w.y);
+      w.lines.forEach((l, i) => label(l, x, y - (w.lines.length - 1 - i) * 19, 15, 'center', .95));
+      label('— ' + w.n + ' · ' + fmt(w.a) + ' m', x, y + 17, 11, 'center', .7);
+    }
+
+    g.fillStyle = RED; g.strokeStyle = '#3a0b16'; g.lineWidth = 2;
+    for (const o of obs) {
+      const y = sy(o.y);
+      if (o.k === 'wall') {
+        for (const [x, w] of [[-4, o.gx + 4], [o.gx + o.gw, W - o.gx - o.gw + 4]]) { g.beginPath(); g.roundRect(x, y - 8, w, 16, 6); g.fill(); g.stroke(); }
+      } else if (o.k === 'spin') {
+        g.save(); g.translate(o.x, y); g.rotate(-o.a); g.beginPath(); g.roundRect(-o.len, -5, o.len * 2, 10, 5); g.fill(); g.stroke();
+        g.fillStyle = '#3a0b16'; g.beginPath(); g.arc(0, 0, 3, 0, 7); g.fill(); g.restore(); g.fillStyle = RED;
+      } else {
+        if (o.k === 'met') {
+          if (y < -o.r) { label('!', o.x, 74, 22, 'center', .6 + .4 * Math.sin(clock * 18)); g.fillStyle = RED; g.strokeStyle = '#3a0b16'; g.lineWidth = 2; continue; }
+          g.globalAlpha = .35; g.beginPath(); g.moveTo(o.x - o.r, y); g.lineTo(o.x - o.vx * .12, y - 46); g.lineTo(o.x + o.r, y); g.fill(); g.globalAlpha = 1;
+        }
+        g.beginPath(); g.arc(o.x, y, o.r, 0, 7); g.fill(); g.stroke();
+        if (o.k === 'mover') { g.fillStyle = '#3a0b16'; g.beginPath(); g.arc(o.x + Math.sign(o.vx) * 5, y, 3, 0, 7); g.fill(); g.fillStyle = RED; }
+      }
+    }
+  }
+
+  for (const p of parts) { g.globalAlpha = (1 - p.t / p.l) * (p.s ? .6 : 1); g.fillStyle = p.c; g.beginPath(); g.arc(p.x, sy(p.y), p.s ? 2.2 : 3.2, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+
+  if (mode !== 'dead') {
+    const y = mode === 'menu' ? H * .8 + Math.sin(clock * 2) * 6 : PY;
+    g.save(); g.translate(mode === 'menu' ? W / 2 : px, y); g.rotate(tilt * .5);
+    g.shadowColor = 'rgba(255,255,255,.9)'; g.shadowBlur = 14;
+    g.fillStyle = '#fff'; g.strokeStyle = '#1a1f3a'; g.lineWidth = 1.5; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(0, -15); g.lineTo(11, 12); g.lineTo(0, 6); g.lineTo(-11, 12); g.closePath(); g.fill(); g.shadowBlur = 0; g.stroke();
+    g.beginPath(); g.moveTo(0, -15); g.lineTo(0, 6); g.stroke();
+    g.restore();
+  }
+  g.restore();
+
+  if (mode !== 'menu') {
+    label(fmt(alt), W / 2, 50, 38);
+    label('m', W / 2 + g.measureText(fmt(alt)).width / 2 + 12, 50, 16);
+    if (best) label('최고 ' + fmt(Math.max(best, alt)) + ' m', W / 2, 70, 12, 'center', .75);
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .034); last = now; clock += dt;
+  update(dt); draw(); requestAnimationFrame(frame);
+}
+
+// ---------- 입력 ----------
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.id === 'will' ? again() : start(); return; }
+  keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = true;
+  if ((e.key === 'Enter' || e.key === ' ') && mode === 'menu') start();
+  else if (e.key === 'Enter' && mode === 'dead') again();
+});
+addEventListener('keyup', e => { keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
+let touchX = null;
+const toX = e => (e.clientX - cv.getBoundingClientRect().left) / S;
+cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') mouseX = toX(e); else touchX = toX(e); });
+cv.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') mouseX = toX(e);
+  else if (touchX != null) { const x = toX(e); if (mode === 'play') { px = clamp(px + (x - touchX) * 1.3, 12, W - 12); mouseX = null; } touchX = x; }
+});
+addEventListener('pointerup', () => { touchX = null; });
+addEventListener('pointercancel', () => { touchX = null; });
+$('go').onclick = start; $('again').onclick = again;
+$('nick').value = store.get('sky_nick') || '';
+
+load(); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
